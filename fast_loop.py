@@ -4,6 +4,7 @@ Run:  python fast_loop.py
 """
 from concurrent.futures import ThreadPoolExecutor
 import queue
+import re
 import threading
 import time
 
@@ -23,13 +24,12 @@ TURNS = [
     "what did I ask you first",
 ]
 
-WEATHER_KEYWORDS = ("weather", "forecast", "temperature", "rain", "umbrella", "outside")
 SENTENCE_ENDINGS = (".", "!", "?", '."', '!"', '?"', ".'", "!'", "?'")
 
 
 def _needs_weather(text):
-    lowered = text.lower()
-    return any(keyword in lowered for keyword in WEATHER_KEYWORDS)
+    pattern = r"\b(weather|forecast|temperature|rain(y|ing)?|umbrella|outside)\b"
+    return re.search(pattern, text.lower()) is not None
 
 
 def _is_sentence_boundary(buffer, word_count):
@@ -38,8 +38,8 @@ def _is_sentence_boundary(buffer, word_count):
         return False
     if stripped.endswith(SENTENCE_ENDINGS):
         return True
-    # Fallback on clause punctuation for long run-on sentences.
-    if word_count >= 14 and stripped.endswith((",", ";", ":")):
+    # Fallback on clause punctuation so long first sentences start playing sooner.
+    if word_count >= 6 and stripped.endswith((",", ";", ":")):
         return True
     return False
 
@@ -192,7 +192,9 @@ def run():
                 weather = weather_future.result()
                 messages.append({"role": "tool", "content": weather})
 
-            messages.extend(history)
+            # Keep the first request (for recall) plus the latest five messages.
+            recent = history if len(history) <= 6 else history[:1] + history[-5:]
+            messages.extend(recent)
             context_done_at = time.perf_counter()
 
             # 4-5. Stream LLM -> sentence-level TTS -> speaker
